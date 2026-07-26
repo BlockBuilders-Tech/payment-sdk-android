@@ -1,0 +1,9 @@
+# Tells JitPack how to build this repo on its servers.
+# AGP 8 needs JDK 17, and we run the exact task that works locally.
+jdk:
+  - openjdk17
+before_install:
+  - sdk install java 17.0.11-open
+  - sdk use java 17.0.11-open
+install:
+  - ./gradlew :paymentsdk:publishToMavenLocal

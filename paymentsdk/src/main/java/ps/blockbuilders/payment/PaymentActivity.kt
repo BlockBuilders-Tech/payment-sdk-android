@@ -1,0 +1,308 @@
+package ps.blockbuilders.payment
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Bundle
+import android.util.Log
+import android.view.View
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.Toolbar
+import androidx.core.content.IntentCompat
+
+/**
+ * The payment screen. Loads the gateway in a WebView and listens for the
+ * result on two transports (see [BRIDGE_SCRIPT]).
+ *
+ * Results are delivered both ways, so either entry point works:
+ *  - [PaymentContract] — via the Activity Result API
+ *  - [PaymentSDK.start] — via [PaymentCallbacks]
+ */
+class PaymentActivity : AppCompatActivity() {
+
+    private lateinit var webView: WebView
+    private lateinit var progressBar: ProgressBar
+    private lateinit var errorContainer: View
+    private lateinit var errorText: TextView
+
+    private lateinit var config: PaymentConfig
+    private var finished = false
+    private var didFireOnLoad = false
+
+    private val callbacks: PaymentCallbacks?
+        get() = PaymentCallbackHolder.callbacks
+
+    companion object {
+        const val EXTRA_CONFIG = "ps.blockbuilders.payment.CONFIG"
+        const val EXTRA_RESULT = "ps.blockbuilders.payment.RESULT"
+
+        private const val TAG = "PaymentSDK"
+        private const val SERVER_URL = "https://pay.blockbuilders.ps/plugin/"
+        private const val CHANNEL = "PaymentChannel"
+
+        /**
+         * Listens on BOTH transports the gateway may use:
+         *
+         *  1. `payment-result` CustomEvent — the SDK/WebView path.
+         *  2. `postMessage` — the same path paymentwidget.js uses on the web.
+         *     Inside a WebView there is no parent frame, so the gateway's
+         *     `window.parent.postMessage(...)` lands back on this window.
+         *
+         * Listening to both means one gateway build drives web, Android and iOS
+         * with no user-agent branching. Duplicate payloads are de-duped here so
+         * a gateway that fires both transports doesn't double-report.
+         */
+        private const val BRIDGE_SCRIPT = """
+            (function() {
+              if (window.__paymentBridgeInstalled) return;
+              window.__paymentBridgeInstalled = true;
+
+              var lastPayload = null;
+
+              function post(payload) {
+                try {
+                  if (window.$CHANNEL) { $CHANNEL.postMessage(payload); }
+                } catch (err) {
+                  console.error('PaymentSDK bridge error:', err);
+                }
+              }
+
+              function forward(raw) {
+                if (!raw) return;
+                var d = raw;
+                if (typeof d === 'string') {
+                  try { d = JSON.parse(d); } catch (e) { return; }
+                }
+                if (!d || typeof d.status !== 'string') return;
+
+                var s = JSON.stringify(d);
+                if (s === lastPayload) return;   // de-dupe both transports
+                lastPayload = s;
+                post(s);
+              }
+
+              window.addEventListener('payment-result', function(e) {
+                forward(e.detail);
+              });
+
+              window.addEventListener('message', function(e) {
+                forward(e.data);
+              });
+            })();
+        """
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_payment)
+
+        bindViews()
+
+        val cfg = IntentCompat.getParcelableExtra(
+            intent, EXTRA_CONFIG, PaymentConfig::class.java
+        )
+        if (cfg == null) {
+            finishWith(PaymentResult.error("Missing payment config"))
+            return
+        }
+        config = cfg
+
+        val validationError = config.validate()
+        if (validationError != null) {
+            finishWith(PaymentResult.error("Invalid config: $validationError"))
+            return
+        }
+
+        setupToolbar()
+        setupBackHandling()
+        setupWebView()
+        loadPayment()
+    }
+
+    override fun onDestroy() {
+        // Release the callbacks once this screen is genuinely going away.
+        if (isFinishing) {
+            PaymentCallbackHolder.callbacks = null
+        }
+        super.onDestroy()
+    }
+
+    private fun bindViews() {
+        webView = findViewById(R.id.paymentWebView)
+        progressBar = findViewById(R.id.paymentProgress)
+        errorContainer = findViewById(R.id.errorContainer)
+        errorText = findViewById(R.id.errorText)
+        findViewById<Button>(R.id.retryButton).setOnClickListener {
+            errorContainer.visibility = View.GONE
+            loadPayment()
+        }
+    }
+
+    private fun setupToolbar() {
+        val toolbar = findViewById<Toolbar>(R.id.paymentToolbar)
+        setSupportActionBar(toolbar)
+        supportActionBar?.title = "Payment"
+        toolbar.setNavigationOnClickListener { finishWith(PaymentResult.cancel()) }
+    }
+
+    private fun setupBackHandling() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                finishWith(PaymentResult.cancel())
+            }
+        })
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setupWebView() {
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+        }
+
+        webView.addJavascriptInterface(JsBridge(), CHANNEL)
+
+        webView.webViewClient = object : WebViewClient() {
+
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                showLoading(true)
+                errorContainer.visibility = View.GONE
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                showLoading(false)
+                // Re-inject on every load — the gateway navigates internally
+                // and the listener does not survive those navigations.
+                view?.evaluateJavascript(BRIDGE_SCRIPT, null)
+
+                // Mirrors the web widget's onLoad, which fires once per init.
+                if (!didFireOnLoad) {
+                    didFireOnLoad = true
+                    callbacks?.onLoad()
+                }
+            }
+
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                val url = request?.url?.toString() ?: return false
+
+                // Legacy custom-scheme fallbacks (older gateway builds).
+                when {
+                    url.startsWith("payment-success") -> {
+                        finishWith(PaymentResult.success(message = "Payment completed"))
+                        return true
+                    }
+                    url.startsWith("payment-cancel") -> {
+                        finishWith(PaymentResult.cancel())
+                        return true
+                    }
+                    url.startsWith("payment-error") -> {
+                        finishWith(PaymentResult.error(message = "Payment failed"))
+                        return true
+                    }
+                }
+                return false
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                if (request?.isForMainFrame == true) {
+                    showError(error?.description?.toString() ?: "Something went wrong")
+                }
+            }
+        }
+    }
+
+    private fun loadPayment() {
+        val builder = Uri.parse(SERVER_URL).buildUpon()
+        config.toQueryParams().forEach { (k, v) -> builder.appendQueryParameter(k, v) }
+        // Cache-buster, same as the web widget's `_t` param — stops the WebView
+        // serving a stale gateway page.
+        builder.appendQueryParameter("_t", System.currentTimeMillis().toString())
+        webView.loadUrl(builder.build().toString())
+    }
+
+    /** Handles messages posted from the web page via the JS bridge. */
+    private fun onJsMessage(message: String) {
+        val result = try {
+            PaymentResult.fromJson(message)
+        } catch (e: Exception) {
+            Log.d(TAG, "failed to parse JS message – ${e.message}")
+            return
+        }
+
+        // `pending` is NOT terminal — keep the screen open so the user sees
+        // the gateway's processing view. Same as the web widget's onPending.
+        if (result.isPending) {
+            Log.d(TAG, "status pending — staying on screen")
+            callbacks?.onPending(result)
+            return
+        }
+
+        finishWith(result)
+    }
+
+    private fun showLoading(loading: Boolean) {
+        progressBar.visibility = if (loading) View.VISIBLE else View.GONE
+    }
+
+    private fun showError(description: String) {
+        showLoading(false)
+        errorText.text = description
+        errorContainer.visibility = View.VISIBLE
+
+        // The web widget routes iframe-load failures to onError too. This is
+        // NOT terminal — the user can still tap Retry.
+        callbacks?.onError(PaymentResult.error(description))
+    }
+
+    /** Dispatches callbacks, returns the result to the caller, and closes (once). */
+    private fun finishWith(result: PaymentResult) {
+        if (finished) return
+        finished = true
+
+        callbacks?.let { cb ->
+            when (result.status) {
+                PaymentStatus.SUCCESS -> cb.onSuccess(result)
+                PaymentStatus.CANCEL -> cb.onCancel(result)
+                PaymentStatus.ERROR -> {
+                    // Web fires both onFail and onError for a failed payment.
+                    cb.onFail(result)
+                    cb.onError(result)
+                }
+                PaymentStatus.PENDING -> cb.onPending(result)
+            }
+            cb.onFinish(result)
+        }
+
+        setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_RESULT, result))
+        finish()
+    }
+
+    /**
+     * JS interface exposed as `window.PaymentChannel`. Its methods run on a
+     * background thread, so hop to the UI thread before touching views.
+     */
+    private inner class JsBridge {
+        @JavascriptInterface
+        fun postMessage(message: String) {
+            runOnUiThread { onJsMessage(message) }
+        }
+    }
+}
