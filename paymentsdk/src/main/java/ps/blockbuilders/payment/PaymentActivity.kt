@@ -48,7 +48,7 @@ class PaymentActivity : AppCompatActivity() {
         const val EXTRA_RESULT = "ps.blockbuilders.payment.RESULT"
 
         private const val TAG = "PaymentSDK"
-        private const val SERVER_URL = "https://apitest.qredit.tech/plugin/"
+        private const val SERVER_URL = "https://portaltest.qredit.tech/plugin/"
         private const val CHANNEL = "PaymentChannel"
 
         /**
