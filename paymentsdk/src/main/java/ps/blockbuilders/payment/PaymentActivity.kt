@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -20,6 +21,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.IntentCompat
+import java.lang.ref.WeakReference
 
 /**
  * The payment screen. Loads the gateway in a WebView and listens for the
@@ -130,12 +132,54 @@ class PaymentActivity : AppCompatActivity() {
         loadPayment()
     }
 
+    override fun onPause() {
+        super.onPause()
+        // Suspends the WebView's JavaScript, timers and rendering. The gateway
+        // polls the payment status every five seconds; without this it keeps
+        // polling through a phone call or while the user is in another app.
+        if (::webView.isInitialized) webView.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::webView.isInitialized) webView.onResume()
+    }
+
     override fun onDestroy() {
         // Release the callbacks once this screen is genuinely going away.
         if (isFinishing) {
             PaymentCallbackHolder.callbacks = null
         }
+        teardownWebView()
         super.onDestroy()
+    }
+
+    /**
+     * Releases the WebView.
+     *
+     * `finish()` alone does not do this. A WebView owns a native counterpart
+     * and a renderer process that live until `destroy()` is called, and until
+     * then its JavaScript keeps running — so the gateway's five-second poll
+     * carries on against a screen the customer already closed.
+     *
+     * The order is not arbitrary:
+     *  - the bridge goes first, so no message can arrive mid-teardown;
+     *  - `about:blank` stops scripts and timers that are already queued;
+     *  - the view leaves the hierarchy before `destroy()`, because the
+     *    platform forbids calling anything on a WebView afterwards.
+     *
+     * Guarded on initialisation: `onCreate` can reject a bad config and finish
+     * before the views are ever bound, and a `lateinit` read would throw.
+     */
+    private fun teardownWebView() {
+        if (!::webView.isInitialized) return
+
+        webView.removeJavascriptInterface(CHANNEL)
+        webView.stopLoading()
+        webView.loadUrl("about:blank")
+        webView.webChromeClient = null
+        (webView.parent as? ViewGroup)?.removeView(webView)
+        webView.destroy()
     }
 
     private fun bindViews() {
@@ -171,7 +215,7 @@ class PaymentActivity : AppCompatActivity() {
             domStorageEnabled = true
         }
 
-        webView.addJavascriptInterface(JsBridge(), CHANNEL)
+        webView.addJavascriptInterface(JsBridge(this), CHANNEL)
 
         webView.webViewClient = object : WebViewClient() {
 
@@ -298,11 +342,24 @@ class PaymentActivity : AppCompatActivity() {
     /**
      * JS interface exposed as `window.PaymentChannel`. Its methods run on a
      * background thread, so hop to the UI thread before touching views.
+     *
+     * Deliberately NOT an `inner` class. A JavascriptInterface is retained by
+     * the WebView's native side, and an inner class would drag its outer
+     * instance along with it — keeping an entire destroyed Activity in memory
+     * for as long as the WebView survived. A weak reference cannot.
+     *
+     * This is belt and braces alongside [teardownWebView], which removes the
+     * interface outright. Either alone would do; both together mean a mistake
+     * in one is not a leak.
      */
-    private inner class JsBridge {
+    private class JsBridge(activity: PaymentActivity) {
+        private val activityRef = WeakReference(activity)
+
         @JavascriptInterface
         fun postMessage(message: String) {
-            runOnUiThread { onJsMessage(message) }
+            val activity = activityRef.get() ?: return
+            if (activity.isFinishing || activity.isDestroyed) return
+            activity.runOnUiThread { activity.onJsMessage(message) }
         }
     }
 }
