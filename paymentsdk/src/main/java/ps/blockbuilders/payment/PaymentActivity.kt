@@ -6,6 +6,8 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -42,6 +44,9 @@ class PaymentActivity : AppCompatActivity() {
     private var finished = false
     private var didFireOnLoad = false
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var askingGateway = false
+
     private val callbacks: PaymentCallbacks?
         get() = PaymentCallbackHolder.callbacks
 
@@ -52,6 +57,9 @@ class PaymentActivity : AppCompatActivity() {
         private const val TAG = "PaymentSDK"
         private const val SERVER_URL = "https://portaltest.qredit.tech/plugin/"
         private const val CHANNEL = "PaymentChannel"
+
+        /** How long the page gets to answer [askGateway] before we cancel. */
+        private const val GATEWAY_ANSWER_MS = 1500L
 
         /**
          * Listens on BOTH transports the gateway may use:
@@ -174,6 +182,7 @@ class PaymentActivity : AppCompatActivity() {
     private fun teardownWebView() {
         if (!::webView.isInitialized) return
 
+        mainHandler.removeCallbacksAndMessages(null)
         webView.removeJavascriptInterface(CHANNEL)
         webView.stopLoading()
         webView.loadUrl("about:blank")
@@ -197,15 +206,46 @@ class PaymentActivity : AppCompatActivity() {
         val toolbar = findViewById<Toolbar>(R.id.paymentToolbar)
         setSupportActionBar(toolbar)
         supportActionBar?.title = "Payment"
-        toolbar.setNavigationOnClickListener { finishWith(PaymentResult.cancel()) }
+        toolbar.setNavigationOnClickListener { askGateway(leaving = true) }
     }
 
     private fun setupBackHandling() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                finishWith(PaymentResult.cancel())
-            }
+            override fun handleOnBackPressed() = askGateway(leaving = false)
         })
+    }
+
+    /**
+     * Lets the gateway answer the back key and the close button, and cancels
+     * when it has nothing to say.
+     *
+     * Only the page knows where the customer is. Once a payment has gone
+     * through, leaving is a success and not a cancel, and back on the open
+     * invoice returns to the confirmation. The page answers `true` when it
+     * dealt with the press; a success then arrives through [onJsMessage].
+     *
+     * A gateway without the function, an error page and a page that does not
+     * answer in time all end in a cancel, so the customer can always leave.
+     */
+    private fun askGateway(leaving: Boolean) {
+        if (finished || askingGateway) return
+        askingGateway = true
+
+        val giveUp = Runnable {
+            askingGateway = false
+            finishWith(PaymentResult.cancel())
+        }
+        mainHandler.postDelayed(giveUp, GATEWAY_ANSWER_MS)
+
+        webView.evaluateJavascript(
+            "typeof window.qreditCheckoutBack === 'function'" +
+                " && window.qreditCheckoutBack($leaving) === true"
+        ) { answer ->
+            if (!askingGateway) return@evaluateJavascript
+            mainHandler.removeCallbacks(giveUp)
+            askingGateway = false
+            if (answer != "true") finishWith(PaymentResult.cancel())
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")

@@ -2,6 +2,19 @@
 
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.4] - 2026-12-16
+
+Still opens the test gateway (`portaltest.qredit.tech`). No code changes needed
+to update from 1.0.3.
+
+- The back key and the close button no longer report `CANCEL` once the payment
+  has gone through: the app gets `SUCCESS`, the same as pressing Finish. Back
+  on the open invoice returns to the confirmation instead of closing the
+  screen. Needs a gateway that answers `window.qreditCheckoutBack`; with an
+  older one both still return `CANCEL`.
+- The header is dark text on white. It was white on light grey and could not be
+  read.
+
 ## [1.0.3] - 2026-12-16
 
 Still opens the test gateway (`portaltest.qredit.tech`).

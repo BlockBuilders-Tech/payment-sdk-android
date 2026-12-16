@@ -4,7 +4,7 @@ Reusable Android **library module** for the BlockBuilders payment gateway.
 Native port of the Flutter plugin, with the same callbacks as the web widget
 (`paymentwidget.js` v1.0.8).
 
-Current version: **1.0.3** (set in `gradle.properties`).
+Current version: **1.0.4** (set in `gradle.properties`).
 
 ```
 PaymentSDK/
