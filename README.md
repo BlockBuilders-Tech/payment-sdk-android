@@ -4,7 +4,7 @@ Reusable Android **library module** for the BlockBuilders payment gateway.
 Native port of the Flutter plugin, with the same callbacks as the web widget
 (`paymentwidget.js` v1.0.8).
 
-Current version: **1.0.0** (set in `gradle.properties`).
+Current version: **1.0.3** (set in `gradle.properties`).
 
 ```
 PaymentSDK/
@@ -86,7 +86,8 @@ PaymentSDK.start(
     config = PaymentConfig(
         ereference = "ORDER_123",
         token = "your_token",
-        url = "https://your-callback.com",
+        url = "https://your-server.com/sign",
+        clientVersion = "1.0.0",   // required: your app's version
     ),
     callbacks = object : PaymentCallbacks {
         override fun onSuccess(result: PaymentResult) {
@@ -98,6 +99,14 @@ PaymentSDK.start(
     }
 )
 ```
+
+`url` is the signing endpoint on **your** server. Before every request, the
+checkout POSTs `{ "body", "msgId" }` to it and expects `{ "signature" }` back. It
+must be on HTTPS and allow the gateway's origin (CORS).
+
+`clientVersion` is required: letters, digits and `. _ + -` only, up to 32
+characters. An empty or invalid value returns an error result
+(`Invalid config: …`) and the payment screen does not open.
 
 | web widget | Android |
 | --- | --- |

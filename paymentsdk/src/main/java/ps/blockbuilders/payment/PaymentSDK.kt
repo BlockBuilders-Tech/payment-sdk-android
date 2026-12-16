@@ -13,7 +13,8 @@ import android.content.Intent
  *     config = PaymentConfig(
  *         ereference = "ORDER_123",
  *         token = "your_token",
- *         url = "https://your-callback.com",
+ *         url = "https://your-server.com/sign",
+ *         clientVersion = "1.0.0", // your app's version
  *     ),
  *     callbacks = object : PaymentCallbacks {
  *         override fun onSuccess(result: PaymentResult) { /* ... */ }
@@ -29,7 +30,7 @@ import android.content.Intent
  */
 object PaymentSDK {
 
-    /** Version of this SDK, e.g. "2.0.0". */
+    /** Version of this SDK, e.g. "2.0.0". Not what is sent as `clientVersion`. */
     @JvmField
     val VERSION: String = BuildConfig.SDK_VERSION
 

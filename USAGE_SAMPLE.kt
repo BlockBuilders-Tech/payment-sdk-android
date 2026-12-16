@@ -19,8 +19,9 @@ class CheckoutActivity : AppCompatActivity() {
     private val config = PaymentConfig(
         ereference = "ORDER_123",
         token = "your_token",
-        url = "https://your-callback.com",
-        lang = "en"
+        url = "https://your-server.com/sign",
+        lang = "en",
+        clientVersion = "1.0.0"   // required: your app's version
     )
 
     // ------------------------------------------------------------------

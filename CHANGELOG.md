@@ -2,6 +2,24 @@
 
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.3] - 2026-12-16
+
+Still opens the test gateway (`portaltest.qredit.tech`).
+
+- **Breaking:** `PaymentConfig` has a new required field, `clientVersion`: the
+  version of your app, e.g. `"1.0.0"`. Code that does not pass it no longer
+  compiles. The gateway sends it as the `Client-Version` header on every
+  backend call. It is not part of the request signature.
+  A gateway that does not know the parameter ignores it.
+- The docs now say what `url` is: the signing endpoint on your server. The
+  examples showed a callback address.
+- The WebView is destroyed when the payment screen closes. Before, its
+  renderer and JavaScript outlived the screen, so the gateway's five-second
+  status poll kept running after the customer had left, and the JS bridge kept
+  the closed Activity in memory.
+- The WebView pauses with the screen, so the poll stops while the app is in
+  the background.
+
 ## [1.0.0] - 2026-07-23
 
 First public release: native Android SDK for the BlockBuilders payment gateway.

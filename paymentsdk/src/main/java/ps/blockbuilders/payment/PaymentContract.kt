@@ -21,7 +21,8 @@ import androidx.core.content.IntentCompat
  *     PaymentConfig(
  *         ereference = "ORDER_123",
  *         token = "your_token",
- *         url = "https://your-callback.com",
+ *         url = "https://your-server.com/sign",
+ *         clientVersion = "1.0.0", // your app's version
  *     )
  * )
  * ```
