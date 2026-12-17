@@ -24,10 +24,11 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.IntentCompat
 import java.lang.ref.WeakReference
+import java.util.UUID
 
 /**
  * The payment screen. Loads the gateway in a WebView and listens for the
- * result on two transports (see [BRIDGE_SCRIPT]).
+ * result on two transports (see [bridgeScript]).
  *
  * Results are delivered both ways, so either entry point works:
  *  - [PaymentContract] — via the Activity Result API
@@ -47,6 +48,15 @@ class PaymentActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var askingGateway = false
 
+    /**
+     * Proves to [JsBridge] that a message comes from [bridgeScript].
+     *
+     * Android exposes a JavascriptInterface to every frame on the page, the
+     * card form's included, and gives no way to tell which one called. Only
+     * the bridge script is handed this key.
+     */
+    private val bridgeKey = UUID.randomUUID().toString()
+
     private val callbacks: PaymentCallbacks?
         get() = PaymentCallbackHolder.callbacks
 
@@ -57,6 +67,15 @@ class PaymentActivity : AppCompatActivity() {
         private const val TAG = "PaymentSDK"
         private const val SERVER_URL = "https://portaltest.qredit.tech/plugin/"
         private const val CHANNEL = "PaymentChannel"
+
+        /** `scheme://host` of [SERVER_URL], as `location.origin` writes it. */
+        private val GATEWAY_ORIGIN = Uri.parse(SERVER_URL).run { "$scheme://$encodedAuthority" }
+
+        /**
+         * The marker the gateway puts on everything it posts
+         * (`MerchantPaymentCallback.sourceId`). Part of its public contract.
+         */
+        private const val GATEWAY_SOURCE = "qredit-payment-gateway"
 
         /** How long the page gets to answer [askGateway] before we cancel. */
         private const val GATEWAY_ANSWER_MS = 1500L
@@ -72,9 +91,14 @@ class PaymentActivity : AppCompatActivity() {
          * Listening to both means one gateway build drives web, Android and iOS
          * with no user-agent branching. Duplicate payloads are de-duped here so
          * a gateway that fires both transports doesn't double-report.
+         *
+         * Only the gateway may end the session, so the script does nothing on
+         * any other page, such as a bank's or Sadad Gate's own, and [key] never
+         * leaves it.
          */
-        private const val BRIDGE_SCRIPT = """
+        private fun bridgeScript(key: String) = """
             (function() {
+              if (window.location.origin !== '$GATEWAY_ORIGIN') return;
               if (window.__paymentBridgeInstalled) return;
               window.__paymentBridgeInstalled = true;
 
@@ -82,7 +106,7 @@ class PaymentActivity : AppCompatActivity() {
 
               function post(payload) {
                 try {
-                  if (window.$CHANNEL) { $CHANNEL.postMessage(payload); }
+                  if (window.$CHANNEL) { $CHANNEL.postMessage(payload, '$key'); }
                 } catch (err) {
                   console.error('PaymentSDK bridge error:', err);
                 }
@@ -106,8 +130,16 @@ class PaymentActivity : AppCompatActivity() {
                 forward(e.detail);
               });
 
+              // Any embedded frame can post here, and CyberSource's card form
+              // does, some of it with a `status` of its own. The gateway posts
+              // from this window, with its marker.
               window.addEventListener('message', function(e) {
-                forward(e.data);
+                if (e.source !== window) return;
+                var d = e.data;
+                if (typeof d === 'string') {
+                  try { d = JSON.parse(d); } catch (err) { return; }
+                }
+                if (d && d.source === '$GATEWAY_SOURCE') forward(d);
               });
             })();
         """
@@ -255,7 +287,7 @@ class PaymentActivity : AppCompatActivity() {
             domStorageEnabled = true
         }
 
-        webView.addJavascriptInterface(JsBridge(this), CHANNEL)
+        webView.addJavascriptInterface(JsBridge(this, bridgeKey), CHANNEL)
 
         webView.webViewClient = object : WebViewClient() {
 
@@ -268,37 +300,13 @@ class PaymentActivity : AppCompatActivity() {
                 showLoading(false)
                 // Re-inject on every load — the gateway navigates internally
                 // and the listener does not survive those navigations.
-                view?.evaluateJavascript(BRIDGE_SCRIPT, null)
+                view?.evaluateJavascript(bridgeScript(bridgeKey), null)
 
                 // Mirrors the web widget's onLoad, which fires once per init.
                 if (!didFireOnLoad) {
                     didFireOnLoad = true
                     callbacks?.onLoad()
                 }
-            }
-
-            override fun shouldOverrideUrlLoading(
-                view: WebView?,
-                request: WebResourceRequest?
-            ): Boolean {
-                val url = request?.url?.toString() ?: return false
-
-                // Legacy custom-scheme fallbacks (older gateway builds).
-                when {
-                    url.startsWith("payment-success") -> {
-                        finishWith(PaymentResult.success(message = "Payment completed"))
-                        return true
-                    }
-                    url.startsWith("payment-cancel") -> {
-                        finishWith(PaymentResult.cancel())
-                        return true
-                    }
-                    url.startsWith("payment-error") -> {
-                        finishWith(PaymentResult.error(message = "Payment failed"))
-                        return true
-                    }
-                }
-                return false
             }
 
             override fun onReceivedError(
@@ -392,11 +400,13 @@ class PaymentActivity : AppCompatActivity() {
      * interface outright. Either alone would do; both together mean a mistake
      * in one is not a leak.
      */
-    private class JsBridge(activity: PaymentActivity) {
+    private class JsBridge(activity: PaymentActivity, private val key: String) {
         private val activityRef = WeakReference(activity)
 
+        /** Ignores any caller that does not have the session's [bridgeKey]. */
         @JavascriptInterface
-        fun postMessage(message: String) {
+        fun postMessage(message: String, key: String) {
+            if (key != this.key) return
             val activity = activityRef.get() ?: return
             if (activity.isFinishing || activity.isDestroyed) return
             activity.runOnUiThread { activity.onJsMessage(message) }

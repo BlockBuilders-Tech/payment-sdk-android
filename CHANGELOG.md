@@ -2,6 +2,21 @@
 
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.5] - 2026-12-17
+
+Still opens the test gateway (`portaltest.qredit.tech`). No code changes needed
+to update from 1.0.4. **Every app should update.**
+
+- **Security:** a payment result is now taken only from the gateway's own page.
+  Before, any frame inside the payment page, such as the card form's, or an
+  outside page the payer was sent to, could end the session with a result of
+  its own, `SUCCESS` included.
+- Removed the `payment-success`, `payment-cancel` and `payment-error` links of
+  older gateways. No gateway uses them, and any frame could open them.
+
+As before, confirm a payment on your server before you deliver the order. The
+result in the app is for the screen, not proof of payment.
+
 ## [1.0.4] - 2026-12-16
 
 Still opens the test gateway (`portaltest.qredit.tech`). No code changes needed

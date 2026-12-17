@@ -4,7 +4,7 @@ Reusable Android **library module** for the BlockBuilders payment gateway.
 Native port of the Flutter plugin, with the same callbacks as the web widget
 (`paymentwidget.js` v1.0.8).
 
-Current version: **1.0.4** (set in `gradle.properties`).
+Current version: **1.0.5** (set in `gradle.properties`).
 
 ```
 PaymentSDK/
@@ -164,6 +164,11 @@ web, Android and iOS with no user-agent branching:
    no parent frame, so the gateway's `window.parent.postMessage(...)` lands back
    on the same window.
 
+Only the gateway can send a result. The bridge runs on the gateway's own address
+alone, takes a `postMessage` only from the gateway's own window and with its
+marker, and passes it on with a key made for that session. A result
+from an embedded frame or an outside page is ignored.
+
 Identical payloads are de-duped in JS, so a gateway firing both won't
 double-report. The bridge is re-injected on every page load, because the gateway
 navigates internally (select → card / iburaq / esadad → success / cancel).
@@ -175,7 +180,8 @@ The gateway URL also gets a `_t` cache-buster, matching the web widget.
 ## Notes
 
 - Change the gateway URL: `SERVER_URL` in `PaymentActivity.kt`.
-- Close button and system back both return `CANCEL`. To make back navigate
-  within the WebView first, check `webView.canGoBack()` in `setupBackHandling()`.
+- The close button and system back ask the gateway first. After a payment has
+  gone through they return `SUCCESS`; before that, `CANCEL`. Back on the open
+  invoice returns to the confirmation.
 - `PENDING` deliberately keeps the screen open so the user sees the gateway's
   processing view.
