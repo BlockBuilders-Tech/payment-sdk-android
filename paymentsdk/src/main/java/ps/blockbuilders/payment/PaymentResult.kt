@@ -69,8 +69,22 @@ data class PaymentResult(
         fun error(message: String? = null) =
             PaymentResult(PaymentStatus.ERROR, message)
 
+        /**
+         * The customer left the payment screen (back or the close button)
+         * before paying. Nothing is cancelled on the backend: the payment
+         * request stays as it was, so the message must not say "cancelled".
+         */
         fun cancel() =
-            PaymentResult(PaymentStatus.CANCEL, "Payment cancelled by user")
+            PaymentResult(PaymentStatus.CANCEL, CLOSED_BY_CUSTOMER)
+
+        internal const val CLOSED_BY_CUSTOMER =
+            "The customer closed the payment screen before completing the payment. " +
+                "The payment request was not cancelled."
+
+        /** The screen ended with no result, without the customer closing it. */
+        internal const val CLOSED_WITHOUT_RESULT =
+            "The payment screen closed before the payment was completed. " +
+                "The payment request was not cancelled."
 
         /**
          * Parses the gateway payload delivered through the JS bridge.

@@ -2,6 +2,19 @@
 
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.6] - 2026-12-17
+
+Still opens the test gateway (`portaltest.qredit.tech`). No code changes needed
+to update from 1.0.5.
+
+- The message of a `CANCEL` from back or the close button now says what
+  happened: *"The customer closed the payment screen before completing the
+  payment. The payment request was not cancelled."* It used to say "Payment
+  cancelled by user", but leaving the screen cancels nothing: the payment
+  request stays as it was. The status is still `CANCEL`.
+- A screen that ends with no result at all says *"The payment screen closed
+  before the payment was completed. The payment request was not cancelled."*
+
 ## [1.0.5] - 2026-12-17
 
 Still opens the test gateway (`portaltest.qredit.tech`). No code changes needed

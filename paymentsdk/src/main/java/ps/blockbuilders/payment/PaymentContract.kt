@@ -44,6 +44,6 @@ class PaymentContract : ActivityResultContract<PaymentConfig, PaymentResult>() {
         }
         // No result (e.g. the screen was dismissed by the system) -> cancel,
         // matching the Flutter SDK's "pop with null == cancel" behaviour.
-        return result ?: PaymentResult.cancel()
+        return result ?: PaymentResult(PaymentStatus.CANCEL, PaymentResult.CLOSED_WITHOUT_RESULT)
     }
 }
