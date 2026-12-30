@@ -62,6 +62,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
+    // Google Pay in the card form: turns on the WebView's Payment Request API.
+    implementation("androidx.webkit:webkit:1.14.0")
 }
 
 publishing {

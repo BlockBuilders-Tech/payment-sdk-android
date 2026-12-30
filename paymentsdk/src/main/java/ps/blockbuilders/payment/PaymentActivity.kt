@@ -23,6 +23,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.IntentCompat
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import java.lang.ref.WeakReference
 import java.util.UUID
 
@@ -286,6 +288,7 @@ class PaymentActivity : AppCompatActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
         }
+        enableGooglePay()
 
         webView.addJavascriptInterface(JsBridge(this, bridgeKey), CHANNEL)
 
@@ -318,6 +321,20 @@ class PaymentActivity : AppCompatActivity() {
                     showError(error?.description?.toString() ?: "Something went wrong")
                 }
             }
+        }
+    }
+
+    /**
+     * Lets the card form offer Google Pay.
+     *
+     * Google Pay reaches the phone's payment sheet through the Payment Request
+     * API, which a WebView keeps off by default. The `queries` in the manifest
+     * are the other half. On a WebView too old for it nothing changes: the
+     * customer still pays by typing the card.
+     */
+    private fun enableGooglePay() {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.PAYMENT_REQUEST)) {
+            WebSettingsCompat.setPaymentRequestEnabled(webView.settings, true)
         }
     }
 

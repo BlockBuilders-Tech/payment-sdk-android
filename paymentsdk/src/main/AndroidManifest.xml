@@ -4,6 +4,20 @@
     <!-- Merged into the host app automatically when they depend on this AAR. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Lets the WebView find Google Pay on the phone. Android 11 and later
+         hide other apps from any app that does not list what it looks for. -->
+    <queries>
+        <intent>
+            <action android:name="org.chromium.intent.action.PAY" />
+        </intent>
+        <intent>
+            <action android:name="org.chromium.intent.action.IS_READY_TO_PAY" />
+        </intent>
+        <intent>
+            <action android:name="org.chromium.intent.action.UPDATE_PAYMENT_DETAILS" />
+        </intent>
+    </queries>
+
     <application>
         <activity
             android:name="ps.blockbuilders.payment.PaymentActivity"

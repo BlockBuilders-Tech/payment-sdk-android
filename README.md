@@ -4,7 +4,7 @@ Reusable Android **library module** for the BlockBuilders payment gateway.
 Native port of the Flutter plugin, with the same callbacks as the web widget
 (`paymentwidget.js` v1.0.8).
 
-Current version: **1.0.6** (set in `gradle.properties`).
+Current version: **1.0.7** (set in `gradle.properties`).
 
 ```
 PaymentSDK/
@@ -183,5 +183,7 @@ The gateway URL also gets a `_t` cache-buster, matching the web widget.
 - The close button and system back ask the gateway first. After a payment has
   gone through they return `SUCCESS`; before that, `CANCEL`. Back on the open
   invoice returns to the confirmation.
+- Google Pay is part of the card form and needs nothing from the app. The phone
+  needs Google Play services 25.18.30 and Android System WebView 137, or later.
 - `PENDING` deliberately keeps the screen open so the user sees the gateway's
   processing view.

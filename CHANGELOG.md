@@ -2,6 +2,18 @@
 
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.7] - 2026-12-30
+
+Still opens the test gateway (`portaltest.qredit.tech`). No code changes needed
+to update from 1.0.6.
+
+- Google Pay works inside the payment screen: its button on the card form opens
+  the phone's own Google Pay sheet. It needs Google Play services 25.18.30 and
+  Android System WebView 137, or later. On other phones the customer pays by
+  typing the card, as before.
+- Adds one dependency, `androidx.webkit:webkit:1.14.0`, and three `queries`
+  entries that merge into the app's manifest by themselves.
+
 ## [1.0.6] - 2026-12-17
 
 Still opens the test gateway (`portaltest.qredit.tech`). No code changes needed
